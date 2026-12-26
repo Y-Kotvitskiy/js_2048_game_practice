@@ -151,7 +151,7 @@ class Game {
     this.mergedBlocksKeys = [];
     this.board = this.createEmptyBoard();
     this.hideMessages();
-    this.clearBoardField();
+    this.deleteCells();
     this.addInitialBlocks();
     this.render();
   }
@@ -241,10 +241,10 @@ class Game {
       const nextBlock = newRow[i + 1];
 
       if (currentBlock && nextBlock && currentBlock.canMarge(nextBlock)) {
-        currentBlock.merge(nextBlock);
-        scoreGain += currentBlock.value;
-        maxMergedValue = Math.max(maxMergedValue, currentBlock.value);
-        newRow.splice(i + 1, 1);
+        nextBlock.merge(currentBlock);
+        scoreGain += nextBlock.value;
+        maxMergedValue = Math.max(maxMergedValue, nextBlock.value);
+        newRow.splice(i, 1);
         rowMergedBlocks.push(i);
       }
     }
@@ -316,12 +316,12 @@ class Game {
 
     for (let rowIndex = 0; rowIndex < size; rowIndex++) {
       for (let colIndex = 0; colIndex < size; colIndex++) {
-        const value = state[rowIndex][colIndex]?.value || 0;
+        const value = state[rowIndex][colIndex]?.value;
 
         if (
           !value ||
-          value === state[rowIndex + 1]?.[colIndex] ||
-          value === state[rowIndex][colIndex + 1]
+          value === state[rowIndex + 1]?.[colIndex]?.value ||
+          value === state[rowIndex][colIndex + 1]?.value
         ) {
           return true;
         }
@@ -456,53 +456,70 @@ class Game {
     }
   }
 
-  renderCell(cellElement, row, col) {
+  renderCell(tableCell, row, col) {
     const block = this.board[row][col];
     const { renderedBlocks } = this;
-    const { gameWrapper } = this.gameUI;
 
     if (!block) {
       return;
     }
 
+    let cell = renderedBlocks.get(block.id);
+
+    if (!cell) {
+      cell = this.createCell(block, tableCell);
+    } else {
+      this.placeCell(cell, tableCell);
+      this.deleteMergedCell(block);
+    }
+
+    this.setCellClasses(cell, block.value, row, col);
+    cell.textContent = block.value;
+  }
+
+  setCellClasses(blockElement, value, row, col) {
     const { newBlocksKeys, mergedBlocksKeys } = this;
     const cellKey = Game.coordKey(row, col);
     const classes = ['field-cell-overlay'];
 
-    let blockElement = renderedBlocks.get(block.id);
-
-    if (!blockElement) {
-      blockElement = document.createElement('div');
-      gameWrapper.append(blockElement);
-      this.placeBlockElement(blockElement, cellElement, { animate: false });
-      renderedBlocks.set(block.id, blockElement);
-    } else {
-      this.placeBlockElement(blockElement, cellElement);
-
-      if (block.mergedBlock) {
-        const mergedBlock = renderedBlocks.get(block.mergedBlock.id);
-
-        renderedBlocks.delete(block.mergedBlock);
-        mergedBlock.remove();
-        block.clearMergedBlock();
-      }
-    }
-
-    classes.push(`field-cell-overlay--${block.value}`);
+    classes.push(`field-cell-overlay--${value}`);
 
     if (newBlocksKeys.includes(cellKey)) {
       classes.push('field-cell-overlay--new');
     }
 
     if (mergedBlocksKeys.includes(cellKey)) {
-      classes.push('field-cell--join');
+      classes.push('field-cell-overlay--join');
     }
 
-    blockElement.textContent = block.value;
     blockElement.className = classes.join(' ');
   }
 
-  placeBlockElement(blockElement, cellElement, { animate = true } = {}) {
+  deleteMergedCell(block) {
+    if (!block.mergedBlock) {
+      return;
+    }
+
+    const { renderedBlocks } = this;
+
+    const mergedBlock = renderedBlocks.get(block.mergedBlock.id);
+
+    renderedBlocks.delete(block.mergedBlock);
+    mergedBlock.remove();
+    block.clearMergedBlock();
+  }
+
+  createCell(block, cellElement) {
+    const cell = document.createElement('div');
+
+    this.gameUI.gameWrapper.append(cell);
+    this.placeCell(cell, cellElement, { animate: false });
+    this.renderedBlocks.set(block.id, cell);
+
+    return cell;
+  }
+
+  placeCell(blockElement, cellElement, { animate = true } = {}) {
     const { gameWrapper } = this.gameUI;
 
     if (!gameWrapper) {
@@ -528,7 +545,7 @@ class Game {
     }
   }
 
-  clearBoardField() {
+  deleteCells() {
     this.renderedBlocks.forEach((blockElement) => blockElement.remove());
   }
 
@@ -555,6 +572,10 @@ class Block {
     return this.#value;
   }
 
+  get mergedBlock() {
+    return this.#mergedBlock;
+  }
+
   canMarge(block) {
     return this.#value === block.value;
   }
@@ -566,10 +587,6 @@ class Block {
 
   clearMergedBlock() {
     this.#mergedBlock = null;
-  }
-
-  get mergedBlock() {
-    return this.#mergedBlock;
   }
 }
 

@@ -12,6 +12,8 @@ body {
 
 .game-wrapper {
   position: relative;
+  flex: 0 0 auto;
+  width: max-content;
 }
 
 .field-cell {

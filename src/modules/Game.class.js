@@ -2,6 +2,7 @@
 'use strict';
 
 const Block = require('./Block.class');
+const BoardView = require('./BoardView');
 
 /**
  * This class represents the game.
@@ -36,10 +37,9 @@ class Game {
   score = 0;
   board = [];
   hasMoved = false;
-  renderedBlocks = new Map();
 
   newBlockIds = new Set();
-  mergedBlockIds = [];
+  mergedBlocks = [];
 
   gameUI = {
     gameWrapper: null,
@@ -71,9 +71,16 @@ class Game {
       this.board = this.createEmptyBoard();
     }
 
-    this.gameUI = { ...this.gameUI, ...gameUI };
-    this.gameUI.gameWrapper = gameUI.gameField?.closest('.game-wrapper');
-    this.initUIEvents();
+    this.gameUI = {
+      ...this.gameUI,
+      ...gameUI,
+      gameWrapper:
+        gameUI.gameWrapper ??
+        gameUI.gameField?.closest('.game-wrapper') ??
+        null,
+    };
+
+    this.BoardView = new BoardView(this);
   }
 
   // #endregion
@@ -128,9 +135,7 @@ class Game {
    */
   start() {
     this.status = Game.STATUSES.playing;
-    this.hideMessages();
     this.addInitialBlocks();
-    this.render();
   }
 
   /**
@@ -140,12 +145,9 @@ class Game {
     this.score = 0;
     this.status = Game.STATUSES.playing;
     this.newBlockIds.clear();
-    this.mergedBlockIds = [];
+    this.mergedBlocks = [];
     this.board = this.createEmptyBoard();
-    this.hideMessages();
-    this.deleteCells();
     this.addInitialBlocks();
-    this.render();
   }
 
   // #endregion
@@ -164,7 +166,7 @@ class Game {
 
     const prevState = JSON.stringify(this.getState());
 
-    this.mergedBlockIds = [];
+    this.mergedBlocks = [];
 
     this.slideBoard(direction);
 
@@ -176,10 +178,8 @@ class Game {
     this.addBlock();
 
     if (!this.hasNextMove() && this.status === playing) {
-      this.setGameStatus(lose);
+      this.status = lose;
     }
-
-    this.render();
   }
 
   onFirstMove() {
@@ -188,17 +188,16 @@ class Game {
     }
 
     this.hasMoved = true;
-    this.showRestartButton();
   }
 
   slideBoard(direction) {
-    const { board: state, mergedBlockIds, slideBlocksLeft } = this;
+    const { board: state, mergedBlocks, slideBlocksLeft } = this;
 
     for (let rowIndex = 0; rowIndex < this.size; rowIndex++) {
       const coords = Array.from({ length: this.size }, (_, colIndex) =>
         this.getCoordAt(direction, rowIndex, colIndex),
       );
-      const { newRow, rowMergedBlockIds, scoreGain, maxMergedValue } =
+      const { newRow, rowMergedBlocks, scoreGain, maxMergedValue } =
         slideBlocksLeft(coords.map(([row, col]) => this.board[row][col]));
 
       if (maxMergedValue === this.winValue) {
@@ -213,17 +212,17 @@ class Game {
         state[row][col] = value;
       });
 
-      rowMergedBlockIds.forEach(([colIndex, mergedBlock]) => {
+      rowMergedBlocks.forEach(([colIndex, mergedBlock]) => {
         const [row, col] = coords[colIndex];
 
-        (mergedBlockIds[row] ??= [])[col] = mergedBlock;
+        (mergedBlocks[row] ??= [])[col] = mergedBlock;
       });
     }
   }
 
   slideBlocksLeft(row) {
     const size = row.length;
-    const rowMergedBlockIds = [];
+    const rowMergedBlocks = [];
     let scoreGain = 0;
     let maxMergedValue = 0;
     let newRow = row.filter(Boolean);
@@ -237,7 +236,7 @@ class Game {
         scoreGain += nextBlock.value;
         maxMergedValue = Math.max(maxMergedValue, nextBlock.value);
         newRow.splice(i, 1);
-        rowMergedBlockIds.push([i, currentBlock]);
+        rowMergedBlocks.push([i, currentBlock]);
       }
     }
 
@@ -245,7 +244,7 @@ class Game {
 
     return {
       newRow,
-      rowMergedBlockIds,
+      rowMergedBlocks,
       scoreGain,
       maxMergedValue,
     };
@@ -342,215 +341,6 @@ class Game {
     return board.map((row) => row.map((cell) => (cell ? cell.value : 0)));
   }
   // #endregion Board Helpers
-
-  // #endregion
-
-  // #region UI & Events
-  initUIEvents() {
-    this.gameUI.startButton?.addEventListener('click', this.startButtonHandler);
-    document.addEventListener('keydown', this.keyDownHandler);
-  }
-
-  keyDownHandler = (e) => {
-    const { playing, win } = Game.STATUSES;
-
-    if (this.status !== playing && this.status !== win) {
-      return;
-    }
-
-    if (!Object.values(Game.DIRECTIONS).includes(e.key)) {
-      return;
-    }
-
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    e.preventDefault();
-
-    const { left, right, up, down } = Game.DIRECTIONS;
-
-    switch (e.key) {
-      case left:
-        this.moveLeft();
-        break;
-      case right:
-        this.moveRight();
-        break;
-      case up:
-        this.moveUp();
-        break;
-      case down:
-        this.moveDown();
-        break;
-    }
-  };
-
-  showRestartButton() {
-    const startButton = this.gameUI.startButton;
-
-    if (!startButton) {
-      return;
-    }
-
-    startButton.textContent = 'Restart';
-    startButton.classList.remove('start');
-    startButton.classList.add('restart');
-  }
-
-  startButtonHandler = (e) => {
-    if (this.status === Game.STATUSES.idle) {
-      this.start();
-    } else {
-      this.restart();
-    }
-  };
-
-  hideMessages() {
-    ['messageLose', 'messageWin', 'messageStart'].forEach((field) => {
-      this.gameUI[field]?.classList.add('hidden');
-    });
-  }
-
-  setGameStatus(newStatus) {
-    const { win, lose } = Game.STATUSES;
-
-    if (newStatus !== win && newStatus !== lose) {
-      return;
-    }
-
-    this.status = newStatus;
-
-    if (newStatus === lose) {
-      this.gameUI.messageLose?.classList.remove('hidden');
-    }
-
-    if (newStatus === win) {
-      this.gameUI.messageWin?.classList.remove('hidden');
-    }
-  }
-
-  render() {
-    const { gameUI, board, score } = this;
-
-    if (!gameUI.gameField) {
-      return;
-    }
-
-    gameUI.gameScore.textContent = score;
-
-    board.forEach((row, rowIndex) =>
-      row.forEach((block, colIndex) => {
-        if (block) {
-          const slotElement = gameUI.gameField.rows[rowIndex].cells[colIndex];
-
-          this.renderCell(slotElement, rowIndex, colIndex);
-        }
-      }),
-    );
-  }
-
-  renderCell(slotElement, row, col) {
-    const block = this.board[row][col];
-    const { renderedBlocks } = this;
-
-    if (!block) {
-      return;
-    }
-
-    let blockElement = renderedBlocks.get(block.id);
-
-    if (!blockElement) {
-      blockElement = this.createCell(block, slotElement);
-    } else {
-      this.placeCell(blockElement, slotElement);
-      this.deleteMergedCell(row, col);
-    }
-
-    this.setCellClasses(blockElement, block, row, col);
-    blockElement.textContent = block.value;
-  }
-
-  setCellClasses(blockElement, { id, value }, row, col) {
-    const { newBlockIds, mergedBlockIds } = this;
-    const classes = ['field-cell-overlay'];
-
-    classes.push(`field-cell-overlay--${value}`);
-
-    if (newBlockIds.has(id)) {
-      classes.push('field-cell-overlay--new');
-    }
-
-    if (mergedBlockIds[row]?.[col]) {
-      classes.push('field-cell-overlay--join');
-    }
-
-    blockElement.className = classes.join(' ');
-  }
-
-  deleteMergedCell(row, col) {
-    const mergedBlock = this.mergedBlockIds[row]?.[col];
-
-    if (!mergedBlock) {
-      return;
-    }
-
-    const { renderedBlocks } = this;
-    const mergedBlockId = mergedBlock.id;
-
-    const mergedBlockElement = renderedBlocks.get(mergedBlockId);
-
-    renderedBlocks.delete(mergedBlockId);
-    mergedBlockElement.remove();
-  }
-
-  createCell(block, cellElement) {
-    const { gameWrapper } = this.gameUI;
-
-    if (!gameWrapper) {
-      return;
-    }
-
-    const blockElement = document.createElement('div');
-
-    gameWrapper.append(blockElement);
-    this.placeCell(blockElement, cellElement, { animate: false });
-    this.renderedBlocks.set(block.id, blockElement);
-
-    return blockElement;
-  }
-
-  placeCell(blockElement, cellElement, { animate = true } = {}) {
-    const { gameWrapper } = this.gameUI;
-
-    if (!gameWrapper) {
-      return;
-    }
-
-    const wrapperRect = gameWrapper.getBoundingClientRect();
-    const cellRect = cellElement.getBoundingClientRect();
-    const blockLeft = cellRect.left - wrapperRect.left;
-    const blockTop = cellRect.top - wrapperRect.top;
-
-    if (!animate) {
-      blockElement.style.transition = 'none';
-    }
-
-    blockElement.style.transform = `translate3d(${blockLeft}px, ${blockTop}px, 0)`;
-    blockElement.style.width = `${cellRect.width}px`;
-    blockElement.style.height = `${cellRect.height}px`;
-
-    if (!animate) {
-      blockElement.getBoundingClientRect();
-      blockElement.style.transition = '';
-    }
-  }
-
-  deleteCells() {
-    const { renderedBlocks } = this;
-
-    renderedBlocks.forEach((blockElement) => blockElement.remove());
-    renderedBlocks.clear();
-  }
 
   // #endregion
 }

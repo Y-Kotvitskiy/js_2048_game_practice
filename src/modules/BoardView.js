@@ -1,6 +1,7 @@
 'use strict';
 
 class BoardView {
+  // #region Static & State
   static SWIPE_THRESHOLD = 30;
 
   static getSwipeDirection(dx, dy) {
@@ -17,7 +18,9 @@ class BoardView {
 
   renderedBlocks = new Map();
   swipeStart = null;
+  // #endregion Static & State
 
+  // #region Lifecycle
   constructor(game) {
     this.gameStatuses = game.constructor.STATUSES;
     this.gameDirections = game.constructor.DIRECTIONS;
@@ -41,24 +44,20 @@ class BoardView {
     );
   }
 
-  handleMove(direction) {
-    const { status: gameStatus } = this.game;
-    const { playing, win } = this.gameStatuses;
-
-    if (!Object.hasOwn(this.gameDirections, direction)) {
-      return;
-    }
-
-    if (gameStatus !== playing && gameStatus !== win) return;
-
-    this.game.move(this.gameDirections[direction]);
-    this.showRestartButton();
-    this.render();
+  destroy() {
+    this.listeners.forEach(([eventTarget, type, handler]) =>
+      eventTarget?.removeEventListener(type, handler),
+    );
+    this.listeners = [];
+    this.clearBlockElements();
   }
+  // #endregion LifeCycle
+
+  // #region Handlers
 
   keyDownHandler = (e) => {
     const [direction] =
-      Object.entries(this.gameDirections).find(([_, key]) => key === e.key) ??
+      Object.entries(this.gameDirections).find(([, key]) => key === e.key) ??
       [];
 
     if (!direction) return;
@@ -71,6 +70,7 @@ class BoardView {
 
   pointerDownHandler = (e) => {
     this.swipeStart = { x: e.clientX, y: e.clientY };
+    e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   pointerUpHandler = (e) => {
@@ -92,6 +92,48 @@ class BoardView {
     this.swipeStart = null;
   };
 
+  startButtonHandler = () => {
+    if (this.game.status === this.gameStatuses.idle) {
+      this.start();
+    } else {
+      this.restart();
+    }
+  };
+
+  // #endregion Handlers
+
+  // #region Commands
+  start() {
+    this.game.start();
+    this.render();
+  }
+
+  restart() {
+    this.hideMessages();
+    this.game.restart();
+    this.clearBlockElements();
+    this.render();
+  }
+
+  handleMove(direction) {
+    const { status: gameStatus } = this.game;
+    const { playing, win } = this.gameStatuses;
+
+    if (!Object.hasOwn(this.gameDirections, direction)) {
+      return;
+    }
+
+    if (gameStatus !== playing && gameStatus !== win) return;
+
+    this.game.move(this.gameDirections[direction]);
+    this.showRestartButton();
+    this.render();
+  }
+
+  // #endregion
+
+  // #region View mechanic
+
   showRestartButton() {
     if (!this.game.hasMoved) {
       return;
@@ -108,36 +150,12 @@ class BoardView {
     startButton.classList.add('restart');
   }
 
-  startButtonHandler = () => {
-    if (this.game.status === this.gameStatuses.idle) {
-      this.start();
-    } else {
-      this.restart();
-    }
-  };
+  // #endregion View mechanic
 
-  start() {
-    this.hideMessages();
-    this.game.start();
-    this.render();
-  }
-
-  restart() {
-    this.hideMessages();
-    this.game.restart();
-    this.clearBlockElements();
-    this.render();
-  }
-
-  hideMessages() {
-    ['messageLose', 'messageWin', 'messageStart'].forEach((field) => {
-      this.game.gameUI[field]?.classList.add('hidden');
-    });
-  }
-
+  // #region Render
   render() {
     const { board, score, status: gameStatus } = this.game;
-    const { win, lose } = this.gameStatuses;
+    const { win, lose, idle } = this.gameStatuses;
     const { gameUI } = this.game;
 
     if (!gameUI.gameField) {
@@ -147,6 +165,8 @@ class BoardView {
     if (gameUI.gameScore) {
       gameUI.gameScore.textContent = score;
     }
+
+    gameUI.messageStart?.classList.toggle('hidden', gameStatus !== idle);
 
     gameUI.messageLose?.classList.toggle('hidden', gameStatus !== lose);
 
@@ -229,6 +249,13 @@ class BoardView {
     return blockElement;
   }
 
+  clearBlockElements() {
+    const { renderedBlocks } = this;
+
+    renderedBlocks.forEach((blockElement) => blockElement.remove());
+    renderedBlocks.clear();
+  }
+
   placeBlockElement(blockElement, slotElement, { animate = true } = {}) {
     const { gameWrapper } = this.game.gameUI;
     const wrapperRect = gameWrapper.getBoundingClientRect();
@@ -249,22 +276,7 @@ class BoardView {
       blockElement.style.transition = '';
     }
   }
-
-  clearBlockElements() {
-    const { renderedBlocks } = this;
-
-    renderedBlocks.forEach((blockElement) => blockElement.remove());
-    renderedBlocks.clear();
-  }
-
-  destroy() {
-    this.game.gameUI.startButton?.removeEventListener(
-      'click',
-      this.startButtonHandler,
-    );
-    document.removeEventListener('keydown', this.keyDownHandler);
-    this.clearBlockElements();
-  }
+  // #endregion Render
 }
 
 module.exports = BoardView;

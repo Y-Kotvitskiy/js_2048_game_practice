@@ -26,6 +26,8 @@ class BoardView {
     this.gameDirections = game.constructor.DIRECTIONS;
     this.game = game;
     this.initUIEvents();
+    this.render();
+    this.showRestartButton();
   }
 
   initUIEvents() {
@@ -109,7 +111,6 @@ class BoardView {
   }
 
   restart() {
-    this.hideMessages();
     this.game.restart();
     this.clearBlockElements();
     this.render();

@@ -26,6 +26,8 @@ class Game {
     down: 'ArrowDown',
   };
 
+  static STORAGE_KEY = 'game2048_save_v1';
+
   // #endregion
 
   // #region State & Config
@@ -65,12 +67,6 @@ class Game {
    * initial state.
    */
   constructor(initialState = null, gameUI = {}) {
-    if (initialState) {
-      this.board = this.getBoardFromNumbers(initialState);
-    } else {
-      this.board = this.createEmptyBoard();
-    }
-
     this.gameUI = {
       ...this.gameUI,
       ...gameUI,
@@ -79,6 +75,12 @@ class Game {
         gameUI.gameField?.closest('.game-wrapper') ??
         null,
     };
+
+    if (initialState) {
+      this.board = this.getBoardFromNumbers(initialState);
+    } else if (!this.loadGame()) {
+      this.board = this.createEmptyBoard();
+    }
 
     this.BoardView = new BoardView(this);
   }
@@ -113,7 +115,7 @@ class Game {
    * @returns {number[][]}
    */
   getState() {
-    return this.boardToNumber(this.board);
+    return this.getBoardInNumbers();
   }
 
   /**
@@ -148,6 +150,7 @@ class Game {
     this.mergedBlocks = [];
     this.board = this.createEmptyBoard();
     this.addInitialBlocks();
+    this.save();
   }
 
   // #endregion
@@ -180,6 +183,8 @@ class Game {
     if (!this.hasNextMove() && this.status === playing) {
       this.status = lose;
     }
+
+    this.save();
   }
 
   onFirstMove() {
@@ -337,10 +342,71 @@ class Game {
     );
   }
 
-  boardToNumber(board) {
-    return board.map((row) => row.map((cell) => (cell ? cell.value : 0)));
+  getBoardInNumbers() {
+    return this.board.map((row) => row.map((cell) => (cell ? cell.value : 0)));
   }
   // #endregion Board Helpers
+
+  // #region Save State
+
+  save() {
+    try {
+      const payload = {
+        version: 1,
+        savedAt: Date.now(),
+        board: this.getBoardInNumbers(),
+        hasMoved: this.hasMoved,
+        score: this.score,
+        status: this.status,
+      };
+
+      localStorage.setItem(Game.STORAGE_KEY, JSON.stringify(payload));
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn('Failed to save the game:', err);
+    }
+  }
+
+  loadGame() {
+    try {
+      const raw = localStorage.getItem(Game.STORAGE_KEY);
+
+      if (!raw) return null;
+
+      const data = JSON.parse(raw);
+      const {
+        version,
+        board,
+        score,
+        status: gameStatus,
+        hasMoved,
+      } = JSON.parse(raw);
+      const valid =
+        version === 1 &&
+        Array.isArray(board) &&
+        board.length === this.size &&
+        board.every((r) => Array.isArray(r) && r.length === this.size) &&
+        Number.isFinite(score) &&
+        Object.values(Game.STATUSES).includes(gameStatus) &&
+        typeof hasMoved === 'boolean';
+
+      if (!valid) return null;
+
+      this.board = this.getBoardFromNumbers(board);
+      this.score = score;
+      this.status = gameStatus;
+      this.hasMoved = hasMoved;
+
+      return data;
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn('Save file corrupted, starting over', err);
+
+      return null;
+    }
+  }
+
+  // end region Save State
 
   // #endregion
 }
